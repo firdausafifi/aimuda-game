@@ -1,1 +1,0 @@
-{"tfjsVersion":"1.7.4","tmVersion":"0.8.6","packageVersion":"0.8.6","packageName":"@teachablemachine/pose","timeStamp":"2026-12-23T06:48:06.348Z","userMetadata":{},"modelName":"my-pose-model","labels":["idle","left","right"],"modelSettings":{"posenet":{"architecture":"MobileNetV1","outputStride":16,"inputResolution":257,"multiplier":0.75}}}

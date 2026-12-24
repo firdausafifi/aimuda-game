@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ms" translate="no"><head><meta charset="UTF-8"><meta name="google" content="notranslate"><meta name="viewport" content="width=device-width"><title>Tangkap Bintang</title><link rel="stylesheet" href="lib/gaya.css"></head>
+<body>
+<canvas id="g" width="900" height="675"></canvas>
+<aside>
+  <h1>Tangkap Bintang</h1><p id="s" role="status">Mula dengan langkah 1.</p>
+  <h2>1. Pasang model</h2><div id="pilih"><input id="z" type="file" webkitdirectory><label class="f" for="z">Pilih folder my_model</label></div>
+  <h2>2. Label dan gerakan</h2><div id="m">Label muncul selepas model dipasang.</div>
+  <h2>3. Uji dan main</h2><canvas id="cam" width="200" height="200"></canvas>
+  <p><button id="c" disabled>Buka kamera</button> <button id="p" disabled>Main</button></p>
+</aside>
+<script>const JENIS = "image";</script>
+<script src="lib/tf.js"></script>
+<script src="lib/image.js"></script>
+<script src="lib/ai.js"></script>
+<script src="game.js"></script>
+</body></html>

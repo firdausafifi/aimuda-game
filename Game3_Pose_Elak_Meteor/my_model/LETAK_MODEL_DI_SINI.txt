@@ -1,0 +1,4 @@
+Extract ZIP daripada Teachable Machine. Letak 3 fail ini di sini:
+model.json
+weights.bin
+metadata.json
