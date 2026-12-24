@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Teachable Machine Pose Browser Game</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background: #12141d;
+      color: #f0f2f8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0;
+      padding: 24px;
+    }
+    .stage {
+      display: flex;
+      gap: 24px;
+      align-items: flex-start;
+      margin-top: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    canvas {
+      background: #1e2230;
+      border: 2px solid #3b4259;
+      border-radius: 8px;
+    }
+    #webcam-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #1e2230;
+      padding: 12px;
+      border-radius: 8px;
+      border: 2px solid #3b4259;
+      min-width: 200px;
+    }
+    button {
+      background: #4f46e5;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      font-size: 16px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover { background: #4338ca; }
+    button:disabled { background: #3b4259; cursor: not-allowed; }
+    #status { margin-top: 10px; font-weight: 600; color: #38bdf8; }
+  </style>
+</head>
+<body>
+
+  <h2>Teachable Machine Pose Dodger</h2>
+  <button id="start-btn" onclick="startGame()">Load Pose Model &amp; Start</button>
+  <div id="status">Ready — expects classes "idle", "left", and "right" in ./my_model/</div>
+
+  <div class="stage">
+    <!-- Main Game Canvas -->
+    <canvas id="gameCanvas" width="480" height="360"></canvas>
+
+    <!-- Pose Webcam & Skeleton Preview -->
+    <div id="webcam-box">
+      <canvas id="poseCanvas" width="200" height="200"></canvas>
+      <div id="debug-labels" style="margin-top: 8px; font-size: 13px; line-height: 1.5;"></div>
+    </div>
+  </div>
+
+  <!-- TensorFlow.js 1.3.1 (required by @teachablemachine/pose) & Teachable Machine Pose library -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+
+  <script>
+    const MODEL_URL = "./my_model/";
+    const CONFIDENCE_THRESHOLD = 0.75;
+
+    let model, webcam, poseCtx;
+    let currentControl = "idle"; // Matches your classes: "idle", "left", "right"
+    let score = 0;
+    let gameOver = false;
+
+    const gameCanvas = document.getElementById("gameCanvas");
+    const ctx = gameCanvas.getContext("2d");
+
+    const player = { x: 220, y: 310, width: 40, height: 40, speed: 5 };
+    const obstacles = [];
+
+    async function startGame() {
+      const btn = document.getElementById("start-btn");
+      btn.disabled = true;
+      document.getElementById("status").innerText = "Loading local Pose model...";
+
+      try {
+        // 1. Load Pose model and metadata from ./my_model/
+        model = await tmPose.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+
+        // 2. Setup 200x200 mirrored webcam
+        const size = 200;
+        const flip = true;
+        webcam = new tmPose.Webcam(size, size, flip);
+        await webcam.setup();
+        await webcam.play();
+
+        const poseCanvas = document.getElementById("poseCanvas");
+        poseCtx = poseCanvas.getContext("2d");
+
+        document.getElementById("status").innerText = "Control: idle | Score: 0";
+
+        // 3. Run independent AI pose loop and 60 FPS game loop
+        predictLoop();
+        requestAnimationFrame(gameLoop);
+      } catch (err) {
+        console.error(err);
+        btn.disabled = false;
+        document.getElementById("status").innerText =
+          "Error loading model! Check ./my_model/ files and make sure you run via a local server.";
+      }
+    }
+
+    // Independent Pose Estimation + Classification Loop
+    async function predictLoop() {
+      if (!gameOver) {
+        webcam.update();
+
+        // Step 1: Estimate skeleton keypoints via PoseNet
+        const { pose, posenetOutput } = await model.estimatePose(webcam.canvas);
+
+        // Step 2: Run Teachable Machine classification on PoseNet output
+        const predictions = await model.predict(posenetOutput);
+
+        let topClass = "idle";
+        let topProb = 0;
+        let debugHTML = "";
+
+        for (const p of predictions) {
+          const normalizedName = p.className.trim().toLowerCase();
+          debugHTML += `${p.className}: ${(p.probability * 100).toFixed(0)}%<br/>`;
+          if (p.probability > topProb) {
+            topProb = p.probability;
+            topClass = normalizedName;
+          }
+        }
+
+        document.getElementById("debug-labels").innerHTML = debugHTML;
+
+        if (topProb >= CONFIDENCE_THRESHOLD) {
+          currentControl = topClass;
+          document.getElementById("status").innerText =
+            `Control: ${currentControl} | Score: ${score}`;
+        }
+
+        // Draw webcam feed + pose skeleton overlay
+        drawPose(pose);
+      }
+
+      setTimeout(predictLoop, 40);
+    }
+
+    function drawPose(pose) {
+      if (webcam.canvas) {
+        poseCtx.drawImage(webcam.canvas, 0, 0);
+        if (pose) {
+          const minPartConfidence = 0.5;
+          tmPose.drawKeypoints(pose.keypoints, minPartConfidence, poseCtx);
+          tmPose.drawSkeleton(pose.keypoints, minPartConfidence, poseCtx);
+        }
+      }
+    }
+
+    function resetGame() {
+      obstacles.length = 0;
+      player.x = 220;
+      score = 0;
+      currentControl = "idle";
+      gameOver = false;
+      document.getElementById("status").innerText = "Control: idle | Score: 0";
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Click canvas after Game Over to restart without reloading the model
+    gameCanvas.addEventListener("click", () => {
+      if (gameOver) resetGame();
+    });
+
+    // 60 FPS Game Loop
+    function gameLoop() {
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, 0, gameCanvas.width, gameCanvas.height);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 26px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`Game Over! Final Score: ${score}`, gameCanvas.width / 2, 165);
+        ctx.font = "16px sans-serif";
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillText("Click anywhere on the game screen to play again", gameCanvas.width / 2, 200);
+        return;
+      }
+
+      // Move player according to "left" or "right" pose class ("idle" holds position)
+      if (currentControl === "left" && player.x > 0) {
+        player.x -= player.speed;
+      } else if (currentControl === "right" && player.x < gameCanvas.width - player.width) {
+        player.x += player.speed;
+      }
+
+      // Spawn falling obstacles
+      if (Math.random() < 0.03) {
+        obstacles.push({
+          x: Math.random() * (gameCanvas.width - 28),
+          y: -28,
+          size: 28,
+          speed: 3 + Math.min(score * 0.1, 4.5)
+        });
+      }
+
+      // Clear game canvas
+      ctx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+
+      // Draw player
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(player.x, player.y, player.width, player.height);
+
+      // Update and draw obstacles
+      ctx.fillStyle = "#f43f5e";
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.y += obs.speed;
+        ctx.fillRect(obs.x, obs.y, obs.size, obs.size);
+
+        // Collision check
+        if (
+          obs.x < player.x + player.width &&
+          obs.x + obs.size > player.x &&
+          obs.y < player.y + player.height &&
+          obs.y + obs.size > player.y
+        ) {
+          gameOver = true;
+        }
+
+        // Remove cleared obstacles and update score
+        if (obs.y > gameCanvas.height) {
+          obstacles.splice(i, 1);
+          score++;
+          document.getElementById("status").innerText =
+            `Control: ${currentControl} | Score: ${score}`;
+        }
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+  </script>
+</body>
+</html>
